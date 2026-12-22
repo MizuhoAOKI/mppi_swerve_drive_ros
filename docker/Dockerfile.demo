@@ -1,0 +1,44 @@
+# Headless replication demo of mppi_swerve_drive_ros (Aoki et al., IROS 2024), CPU only.
+# Layered on the unchanged upstream docker/Dockerfile (ROS Noetic desktop-full, Gazebo 11, clang-11).
+#
+# Build (from the repository root):
+#   docker build -t mppi_swerve:upstream -f docker/Dockerfile .
+#   docker build -t mppi_swerve:demo -f docker/Dockerfile.demo --build-arg BASE=mppi_swerve:upstream .
+#
+# Run (default: MPPI-H, 1 episode in each field):
+#   docker run --rm mppi_swerve:demo
+# Table I comparison (all four controllers, N episodes per field):
+#   mkdir -p out && chmod a+w out      # the container runs as user 1000
+#   docker run --rm -e METHODS=mppi_3d_a,mppi_3d_b,mppi_4d,mppi_h -e EPISODES=5 \
+#       -v "$PWD/out:/out" -e OUT_DIR=/out mppi_swerve:demo
+#
+# Environment: METHODS, FIELDS (cylinder_garden,maze), EPISODES, FIRST_EPISODE, RTF (Gazebo real-time
+# factor, lower it on slow CPUs), RESEND_AFTER (s; send a goal again when move_base has not planned to it, 0 = off),
+# PAPER_PARAMS=1 (MPPI-H with the parameters printed in the paper, not the released ones),
+# OUT_DIR (default: a new temporary directory), OMP_NUM_THREADS.
+ARG BASE=mppi_swerve:upstream
+FROM ${BASE}
+
+ENV WS=/home/mppi/mppi_swerve_drive_ros
+RUN useradd -m -u 1000 mppi
+COPY --chown=mppi:mppi . ${WS}
+
+# The scenarios are not in this repository. They come from the same authors' follow-up repository
+# (nullspace_mpc, MIT licence), pinned to a commit.
+ARG SCENARIO_COMMIT=2bd18a0
+RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /var/lib/apt/lists/* \
+    && git clone -q --filter=blob:none --no-checkout https://github.com/MizuhoAOKI/nullspace_mpc /tmp/nmpc \
+    && git -C /tmp/nmpc checkout -q ${SCENARIO_COMMIT} -- data/eval_hundred/small \
+    && mkdir -p /opt/scenarios && cp /tmp/nmpc/data/eval_hundred/small/episode_*.yaml /opt/scenarios/ \
+    && rm -rf /tmp/nmpc
+
+USER mppi
+WORKDIR ${WS}
+# same compiler and flags as "make build" upstream, with at most 3 jobs
+RUN . /opt/ros/noetic/setup.sh && export CC=clang-11 CXX=clang++-11 \
+    && catkin build --no-status -j3 -p3 --mem-limit 80% \
+        --cmake-args -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS="-O2"
+
+ENV OMP_NUM_THREADS=3 OMP_WAIT_POLICY=passive PYTHONUNBUFFERED=1 \
+    ROSCONSOLE_STDOUT_LINE_BUFFERED=1 GAZEBO_MODEL_DATABASE_URI=""
+CMD ["python3", "docker/demo/run_demo.py"]

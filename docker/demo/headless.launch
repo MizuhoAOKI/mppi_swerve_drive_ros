@@ -1,0 +1,57 @@
+<launch>
+  <!-- launch/navigation.launch without RViz, gzclient, joystick and world_handler (which only kills Gazebo on
+       Ctrl+C). All controller, costmap and planner parameters come from the upstream files. -->
+  <arg name="workspace" />
+  <arg name="field" />
+  <arg name="world_file" />
+  <arg name="local_planner" />
+  <arg name="mppi_h_param_path" default="$(find mppi_h)/config/mppi_h.yaml" />
+  <param name="/use_sim_time" value="true" />
+
+  <include file="$(find gazebo_ros)/launch/empty_world.launch">
+    <arg name="world_name" value="$(arg world_file)" />
+    <arg name="gui" value="false" />
+    <arg name="use_sim_time" value="true" />
+  </include>
+  <!-- upstream vehicle plus contact sensors that only report touches -->
+  <param name="robot_description" command="$(find xacro)/xacro $(arg workspace)/docker/demo/fwids_contact.xacro" />
+  <node name="spawn_urdf" pkg="gazebo_ros" type="spawn_model" args="-param robot_description -x 0.0 -y 0.0 -z 0.5 -urdf -model fwids" />
+  <rosparam command="load" file="$(find world_handler)/config/fwids_controller.yaml" ns="fwids" />
+  <node name="controller_spawner" pkg="controller_manager" type="spawner" ns="/fwids"
+        args="joint_state_controller front_left_steer_rad front_left_rotor_radpersec front_right_steer_rad front_right_rotor_radpersec rear_left_steer_rad rear_left_rotor_radpersec rear_right_steer_rad rear_right_rotor_radpersec" />
+  <node name="joint_state_publisher" pkg="joint_state_publisher" type="joint_state_publisher" />
+  <node name="robot_state_publisher" pkg="robot_state_publisher" type="robot_state_publisher">
+    <remap from="/joint_states" to="/fwids/joint_states" />
+  </node>
+  <include file="$(find groundtruth_odom_publisher)/launch/groundtruth_odom_publisher.launch" />
+
+  <node pkg="map_server" type="map_server" name="map_server" args="$(arg workspace)/data/map/$(arg field)/map.yaml" />
+  <node pkg="amcl" type="amcl" name="amcl">
+    <param name="initial_pose_x" value="0.0" />
+    <param name="initial_pose_y" value="0.0" />
+    <param name="initial_pose_a" value="0.0" />
+    <remap from="scan" to="/laser_link/scan" />
+    <rosparam file="$(arg workspace)/config/amcl.yaml" command="load" />
+  </node>
+
+  <include if="$(eval local_planner == 'mppi_3d_a')" file="$(find mppi_3d)/launch/mppi_3d_a.launch" />
+  <include if="$(eval local_planner == 'mppi_3d_b')" file="$(find mppi_3d)/launch/mppi_3d_b.launch" />
+  <include if="$(eval local_planner == 'mppi_4d')" file="$(find mppi_4d)/launch/mppi_4d.launch" />
+  <include if="$(eval local_planner == 'mppi_h')" file="$(find mppi_h)/launch/mppi_h.launch">
+    <arg name="mppi_h_param_path" value="$(arg mppi_h_param_path)" />
+  </include>
+  <include file="$(find reference_costmap_generator)/launch/reference_costmap_generator.launch" />
+  <node pkg="move_base" type="move_base" name="move_base">
+    <param name="base_local_planner" value="base_local_planner/TrajectoryPlannerROS" />
+    <rosparam file="$(arg workspace)/config/base_local_planner.yaml" command="load" />
+    <rosparam file="$(arg workspace)/config/costmap_common_global.yaml" command="load" ns="global_costmap" />
+    <rosparam file="$(arg workspace)/config/costmap_common_local.yaml" command="load" ns="local_costmap" />
+    <rosparam file="$(arg workspace)/config/costmap_local.yaml" command="load" />
+    <rosparam file="$(arg workspace)/config/costmap_global.yaml" command="load" />
+    <rosparam file="$(arg workspace)/config/move_base.yaml" command="load" />
+    <remap from="cmd_vel" to="/no_use/cmd_vel" />
+    <remap from="odom" to="/groundtruth_odom" />
+    <remap from="scan" to="/laser_link/scan" />
+  </node>
+  <include file="$(find vel_driver)/launch/vel_driver.launch" />
+</launch>
