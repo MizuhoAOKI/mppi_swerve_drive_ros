@@ -1,0 +1,23 @@
+<?xml version="1.0"?>
+<!-- Upstream vehicle model plus contact sensors on the body and the four wheels (for reporting only). -->
+<robot xmlns:xacro="http://ros.org/wiki/xacro" name="four_wheel_independent_drive_and_steering_vehicle">
+  <xacro:include filename="$(find world_handler)/xacro/fwids_vehicle.xacro" />
+  <xacro:macro name="contact_sensor" params="link collision">
+    <gazebo reference="${link}">
+      <sensor name="${link}_contact" type="contact">
+        <always_on>true</always_on>
+        <update_rate>100</update_rate>
+        <contact><collision>${collision}</collision></contact>
+        <plugin name="${link}_bumper" filename="libgazebo_ros_bumper.so">
+          <bumperTopicName>/demo/contacts/${link}</bumperTopicName>
+          <frameName>world</frameName>
+        </plugin>
+      </sensor>
+    </gazebo>
+  </xacro:macro>
+  <xacro:contact_sensor link="base_link" collision="base_link_fixed_joint_lump__body_collision" />
+  <xacro:contact_sensor link="front_left_wheel_rotor" collision="front_left_wheel_rotor_collision" />
+  <xacro:contact_sensor link="front_right_wheel_rotor" collision="front_right_wheel_rotor_collision" />
+  <xacro:contact_sensor link="rear_left_wheel_rotor" collision="rear_left_wheel_rotor_collision" />
+  <xacro:contact_sensor link="rear_right_wheel_rotor" collision="rear_right_wheel_rotor_collision" />
+</robot>
